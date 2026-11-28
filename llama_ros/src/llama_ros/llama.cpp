@@ -1712,7 +1712,19 @@ bool Llama::try_load_prompt_cache(ServerSlot &slot,
     return false;
   }
 
-  const PromptCacheEntry *best = this->prompt_cache_->find_best(prompt_tokens);
+  // The restored state is truncated to the common prefix by the caller with a
+  // partial seq_rm. That is only reliable for dense attention caches; hybrid,
+  // recurrent and SWA states may not be rolled back that far. For those only a
+  // cached prompt that is a strict prefix of the new prompt can be reused.
+  const bool can_partially_reuse = this->partial_seq_removal_ &&
+                                   !llama_model_is_recurrent(this->model) &&
+                                   !llama_model_is_hybrid(this->model) &&
+                                   llama_model_n_swa(this->model) == 0;
+
+  const PromptCacheEntry *best =
+      can_partially_reuse
+          ? this->prompt_cache_->find_best(prompt_tokens)
+          : this->prompt_cache_->find_best_prefix(prompt_tokens);
   if (best == nullptr) {
     return false;
   }
@@ -1735,7 +1747,7 @@ bool Llama::try_load_prompt_cache(ServerSlot &slot,
   }
 
   reused = common_prefix_len(best->tokens, prompt_tokens);
-  if (reused == prompt_tokens.size() && reused > 0) {
+  if (can_partially_reuse && reused == prompt_tokens.size() && reused > 0) {
     reused--;
   }
 
@@ -2542,9 +2554,20 @@ void Llama::run_loop() {
             }
           }
 
+          if (reused > 0 &&
+              !llama_memory_seq_rm(mem, slot.id, static_cast<llama_pos>(reused),
+                                   -1)) {
+            // The restored state cannot be truncated to the reusable prefix
+            // (e.g. a recurrent cache without a rollback snapshot). Evaluating
+            // the prompt on top of it would leave inconsistent positions, so
+            // discard it and reprocess everything.
+            LLAMA_LOG_WARN("Slot %d: cannot trim KV cache to %zu tokens, "
+                           "reprocessing the prompt",
+                           slot.id, reused);
+            reused = 0;
+          }
+
           if (reused > 0) {
-            llama_memory_seq_rm(mem, slot.id, static_cast<llama_pos>(reused),
-                                -1);
             slot.n_past = static_cast<int32_t>(reused);
             LLAMA_LOG_INFO("Slot %d: reused %zu/%zu tokens from KV cache",
                            slot.id, reused, prompt_tokens.size());

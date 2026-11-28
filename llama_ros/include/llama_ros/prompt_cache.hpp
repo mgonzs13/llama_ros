@@ -74,6 +74,14 @@ public:
   const PromptCacheEntry *
   find_best(const std::vector<llama_token> &tokens) const;
 
+  /**
+   * @brief Find the longest cached entry that is a strict prefix of @p tokens.
+   * Used when the model memory cannot be truncated to an arbitrary prefix, so
+   * the whole cached sequence must be reusable as-is.
+   */
+  const PromptCacheEntry *
+  find_best_prefix(const std::vector<llama_token> &tokens) const;
+
   void erase(const PromptCacheEntry *entry);
 
   /// @brief Discard all saved sequence states after an explicit context reset.

@@ -21,7 +21,12 @@
 // SOFTWARE.
 
 #include <gtest/gtest.h>
+#include <memory>
+#include <string>
+#include <thread>
 
+#include "huggingface_hub.h"
+#include "llama_ros/llama.hpp"
 #include "llama_ros/prompt_cache.hpp"
 
 using llama_ros::PromptCache;
@@ -70,6 +75,23 @@ TEST(PromptCacheTest, FindsBestEntryAndRejectsLowOverlap) {
   EXPECT_EQ(cache.find_best({1, 9, 9, 9, 9}), nullptr);
 }
 
+TEST(PromptCacheTest, FindsOnlyFullPrefixEntries) {
+  PromptCache cache(-1); // unlimited
+
+  PromptCacheEntry *e1 = cache.alloc({10, 20, 30});
+  ASSERT_NE(e1, nullptr);
+  e1->state.data_tgt.resize(10);
+
+  // the whole cached prompt is a strict prefix of the new prompt
+  EXPECT_EQ(cache.find_best_prefix({10, 20, 30, 40, 50}), e1);
+
+  // a divergent prompt is not a full prefix
+  EXPECT_EQ(cache.find_best_prefix({10, 20, 99, 40}), nullptr);
+
+  // an identical prompt leaves nothing new to evaluate for fresh logits
+  EXPECT_EQ(cache.find_best_prefix({10, 20, 30}), nullptr);
+}
+
 TEST(PromptCacheTest, SkipsContainedPrompt) {
   PromptCache cache(-1);
 
@@ -97,4 +119,90 @@ TEST(PromptCacheTest, DropsObsoleteEntries) {
   const PromptCacheEntry *best = cache.find_best({1, 2, 3, 4, 5});
   ASSERT_NE(best, nullptr);
   EXPECT_EQ(best, e2);
+}
+
+/**
+ * @brief Restoring a prompt state must not leave stale positions behind on a
+ * model whose memory cannot be truncated to an arbitrary prefix (hybrid
+ * recurrent + SWA). Such models may only reuse a cached state that is a full
+ * prefix of the new prompt.
+ */
+class HybridPromptCacheTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    auto result = huggingface_hub::hf_hub_download_with_shards(
+        "ggml-org/tinyopenjev-for-testing-gguf",
+        "tinyopenjev-for-testing-Q8_0.gguf");
+    ASSERT_TRUE(result.success) << "Failed to download model";
+    ASSERT_FALSE(result.path.empty());
+
+    this->params.model.path = result.path;
+    this->params.n_ctx = 256;
+    this->params.n_batch = 128;
+    this->params.n_ubatch = 64;
+    this->params.n_parallel = 1;
+    this->params.n_predict = 4;
+    this->params.n_gpu_layers = 0;
+    this->params.cpuparams.n_threads = 1;
+    this->params.cpuparams_batch.n_threads = 1;
+    this->params.cache_prompt = true;
+    this->params.n_cache_reuse = 0;
+    this->params.cache_ram_mib = 64;
+    this->params.cache_ram_explicit = true;
+    this->params.cache_idle_slots = false;
+    this->params.warmup = false;
+    this->params.sampling.temp = 0.0f;
+    this->params.sampling.seed = 42;
+
+    this->llama = std::make_unique<llama_ros::Llama>(this->params, "");
+    this->run_loop_thread = std::thread([this] { this->llama->run_loop(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+
+  void TearDown() override {
+    if (this->llama) {
+      this->llama->cancel();
+    }
+    if (this->run_loop_thread.joinable()) {
+      this->run_loop_thread.join();
+    }
+  }
+
+  void reserve() {
+    auto *slot = this->llama->wait_for_available_slot();
+    ASSERT_NE(slot, nullptr);
+    slot->goal_id = this->goal;
+    slot->state = llama_ros::SLOT_STATE_RESERVED;
+  }
+
+  common_params params;
+  std::unique_ptr<llama_ros::Llama> llama;
+  std::thread run_loop_thread;
+  uint64_t goal = 9401;
+};
+
+TEST_F(HybridPromptCacheTest, DivergingPromptFallsBackToColdStart) {
+  std::string prefix;
+  for (int i = 0; i < 8; ++i) {
+    prefix += "This is a shared prompt prefix used by the test. ";
+  }
+
+  reserve();
+  auto first = this->llama->generate_response(
+      this->goal, prefix + "First question: name a color.",
+      this->params.sampling);
+  ASSERT_TRUE(first.is_ok()) << first.error();
+
+  // Shares the system prefix but diverges before the cached prompt ends, so
+  // the prompt cache state cannot be reused as-is.
+  reserve();
+  auto second = this->llama->generate_response(
+      this->goal, prefix + "Second question: name an animal.",
+      this->params.sampling);
+  ASSERT_TRUE(second.is_ok()) << second.error();
+
+  auto *slot = this->llama->wait_for_available_slot();
+  ASSERT_NE(slot, nullptr);
+  // Nothing could be reused: the whole prompt had to be evaluated again.
+  EXPECT_EQ(slot->n_prompt_tokens_processed, second.value().n_prompt_tokens);
 }

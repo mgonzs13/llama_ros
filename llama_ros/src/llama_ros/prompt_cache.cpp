@@ -88,6 +88,27 @@ PromptCacheEntry *PromptCache::alloc(const std::vector<llama_token> &tokens) {
 }
 
 const PromptCacheEntry *
+PromptCache::find_best_prefix(const std::vector<llama_token> &tokens) const {
+  if (!this->enabled() || tokens.empty()) {
+    return nullptr;
+  }
+
+  const PromptCacheEntry *best = nullptr;
+  for (const auto &entry : this->entries_) {
+    if (entry.tokens.empty() || entry.tokens.size() >= tokens.size() ||
+        common_prefix_len(entry.tokens, tokens) != entry.tokens.size()) {
+      continue;
+    }
+
+    if (best == nullptr || entry.tokens.size() > best->tokens.size()) {
+      best = &entry;
+    }
+  }
+
+  return best;
+}
+
+const PromptCacheEntry *
 PromptCache::find_best(const std::vector<llama_token> &tokens) const {
   if (!this->enabled() || tokens.empty()) {
     return nullptr;
