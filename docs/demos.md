@@ -190,7 +190,41 @@ ros2 run llama_demos llama_rag_demo_node
 
 https://github.com/user-attachments/assets/b4e3957d-1f92-427b-a1a8-cfc76737c0d6
 
-## Chat Template Demo
+## Chat Template Demo (Text)
+
+```shell
+ros2 llama launch Qwen3.yaml
+```
+
+<details>
+<summary>Click to expand Qwen3.yaml</summary>
+
+```yaml
+/**:
+  ros__parameters:
+    model:
+      repo: bartowski/Qwen_Qwen3-8B-GGUF
+      filename: Qwen_Qwen3-8B-Q4_K_M.gguf
+    context:
+      n_ctx: 4096
+      n_batch: 256
+      n_ubatch: 256
+      n_predict: -1
+    gpu:
+      n_gpu_layers: -1
+    cpu:
+      n_threads: -1
+    prompt:
+      stopping_words: ["<|im_end|>"]
+```
+
+</details>
+
+```shell
+ros2 run llama_demos chatllama_demo_node
+```
+
+## Chat Template Demo (Image)
 
 ```shell
 ros2 llama launch MiniCPM-2.6.yaml

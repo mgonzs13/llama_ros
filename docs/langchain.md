@@ -270,6 +270,53 @@ rclpy.shutdown()
 
 </details>
 
+## chat_llama_ros (Chat)
+
+<details>
+<summary>Click to expand</summary>
+
+This is the bare text-only chat example, matching `chatllama_demo_node`. The
+chat template is applied by `llama_ros`, and the response is streamed.
+
+```python
+import rclpy
+from llama_ros_langchain import ChatLlamaROS
+from langchain_core.messages import SystemMessage
+from langchain_core.prompts import ChatPromptTemplate, HumanMessagePromptTemplate
+from langchain_core.output_parsers import StrOutputParser
+
+
+rclpy.init()
+
+# create the chat model
+chat = ChatLlamaROS(temp=0.0)
+
+# create a text-only prompt template
+prompt = ChatPromptTemplate.from_messages(
+    [
+        SystemMessage("You are an IA that answer questions."),
+        HumanMessagePromptTemplate.from_template(
+            template=[
+                {"type": "text", "text": "{question}"},
+            ]
+        ),
+    ]
+)
+
+# create the chain
+chain = prompt | chat | StrOutputParser()
+
+# stream and print the LLM output
+for text in chain.stream({"question": "Do you know the city of León from Spain?"}):
+    print(text, end="", flush=True)
+
+print("", end="\n", flush=True)
+
+rclpy.shutdown()
+```
+
+</details>
+
 ## chat_llama_ros (Chat + VLM)
 
 <details>
