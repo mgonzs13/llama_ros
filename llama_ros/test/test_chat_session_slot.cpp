@@ -22,11 +22,64 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
 #include <vector>
 
 #include "llama_ros/server_slot.hpp"
+#include "llama_utils/chat_utils.hpp"
 
 namespace {
+
+TEST(ChatUtils, DetectsEmptyThinkingBlock) {
+  EXPECT_TRUE(llama_utils::has_empty_thinking_block(
+      "assistant\n<think>\n\n</think>\n\n"));
+  EXPECT_FALSE(llama_utils::has_empty_thinking_block(
+      "assistant\n<think>reasoning</think>\nanswer"));
+  EXPECT_FALSE(
+      llama_utils::has_empty_thinking_block("assistant\n<think>reasoning"));
+  EXPECT_TRUE(llama_utils::has_empty_thinking_block(
+      "assistant\n<think>reasoning</think>\n<think>\n</think>"));
+}
+
+TEST(ChatUtils, PreparedSessionConsumesPrefilledThinkingBlock) {
+  const std::string template_source = R"jinja(
+{%- for message in messages -%}
+{{- "<|" + message.role + "|>\n" + message.content + "\n" -}}
+{%- endfor -%}
+{%- if add_generation_prompt -%}
+{{- "<|im_start|>assistant\n" -}}
+{%- if enable_thinking -%}
+{{- "<think>" -}}
+{%- else -%}
+{{- "<think></think>" -}}
+{%- endif -%}
+{%- endif -%}
+)jinja";
+
+  auto templates = common_chat_templates_init(nullptr, template_source);
+  common_chat_templates_inputs inputs;
+  common_chat_msg user_message;
+  user_message.role = "user";
+  user_message.content = "hello";
+  inputs.messages = {user_message};
+  inputs.add_generation_prompt = true;
+  inputs.use_jinja = true;
+  inputs.enable_thinking = false;
+  inputs.reasoning_format = COMMON_REASONING_FORMAT_NONE;
+
+  auto session =
+      llama_utils::prepare_chat_session(templates.get(), nullptr, inputs);
+  EXPECT_TRUE(
+      llama_utils::has_empty_thinking_block(session.generation_prompt()));
+
+  llama_ros::ServerSlot slot;
+  slot.chat_session = std::move(session);
+  slot.generated_text = "answer";
+  slot.stop = llama_ros::StopType::FULL_STOP;
+  std::vector<common_chat_msg_diff> diffs;
+
+  EXPECT_EQ(slot.update_chat_msg(diffs).content, "answer");
+}
 
 // A slot with a default (template-less) session parses generated text as raw
 // content; this is the path used by plain text completions.

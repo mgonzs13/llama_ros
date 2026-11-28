@@ -166,6 +166,30 @@ common_chat_templates_inputs parse_chat_completions_goal(
         goal);
 
 /**
+ * @brief Checks whether a generation prompt contains an empty think block.
+ *
+ * Some chat templates prefill an empty reasoning block even when thinking is
+ * disabled. The response parser must still consume that block.
+ *
+ * @param generation_prompt The rendered assistant generation prompt.
+ * @return true when an empty `<think>...</think>` block is present.
+ */
+bool has_empty_thinking_block(const std::string &generation_prompt);
+
+/**
+ * @brief Builds a chat session with a parser suitable for the rendered prompt.
+ *
+ * @param tmpls The initialized chat templates.
+ * @param vocab The model vocabulary, or nullptr for text-only tests.
+ * @param session_inputs Chat template and parser inputs.
+ * @return The prepared chat session.
+ */
+common_chat_session
+prepare_chat_session(const common_chat_templates *tmpls,
+                     const llama_vocab *vocab,
+                     common_chat_templates_inputs session_inputs);
+
+/**
  * @brief Generates the result for a chat completion action.
  *
  * @param result The response result to convert.

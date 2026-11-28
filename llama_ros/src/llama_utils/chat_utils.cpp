@@ -22,6 +22,7 @@
 
 #include <common.h>
 
+#include <cctype>
 #include <cstddef>
 #include <mutex>
 #include <regex>
@@ -122,6 +123,76 @@ common_chat_templates_inputs llama_utils::parse_chat_completions_goal(
   inputs.force_pure_content = goal->force_pure_content_parser;
 
   return inputs;
+}
+
+bool llama_utils::has_empty_thinking_block(
+    const std::string &generation_prompt) {
+  constexpr const char *thinking_start = "<think>";
+  constexpr const char *thinking_end = "</think>";
+
+  size_t search_start = 0;
+  while (true) {
+    const auto start = generation_prompt.find(thinking_start, search_start);
+    if (start == std::string::npos) {
+      return false;
+    }
+
+    const auto content_start =
+        start + std::char_traits<char>::length(thinking_start);
+    const auto end = generation_prompt.find(thinking_end, content_start);
+    if (end == std::string::npos) {
+      return false;
+    }
+
+    bool empty = true;
+    for (size_t i = content_start; i < end; ++i) {
+      if (!std::isspace(static_cast<unsigned char>(generation_prompt[i]))) {
+        empty = false;
+        break;
+      }
+    }
+    if (empty) {
+      return true;
+    }
+
+    search_start = end + std::char_traits<char>::length(thinking_end);
+  }
+}
+
+common_chat_session
+llama_utils::prepare_chat_session(const common_chat_templates *tmpls,
+                                  const llama_vocab *vocab,
+                                  common_chat_templates_inputs session_inputs) {
+  // When thinking is disabled but the model supports it, Jinja templates
+  // pre-fill an empty <think></think> block in the generation_prompt. A parser
+  // built with reasoning_format=NONE has no rule to consume this block,
+  // causing the tags to leak into the content field. Build the session with
+  // reasoning_format=AUTO in that case (enable_thinking stays false) so the
+  // parser properly consumes the pre-filled thinking block. The actual prompt
+  // is unchanged because Jinja templates use enable_thinking (not
+  // reasoning_format) to control thinking pre-fill.
+  const bool template_supports_thinking =
+      !session_inputs.enable_thinking &&
+      common_chat_templates_support_enable_thinking(tmpls);
+  if (template_supports_thinking) {
+    session_inputs.reasoning_format = COMMON_REASONING_FORMAT_AUTO;
+  }
+
+  // The session applies the template and resolves the parser, the preserved
+  // tokens and the grammar triggers with the model vocab.
+  auto session = common_chat_session(tmpls, vocab, session_inputs);
+
+  // Some templates (notably LFM3) prefill the empty block without being
+  // reported by the capability probe above. Rebuild only the parser in that
+  // case; enable_thinking remains false so the model prompt is unchanged.
+  if (!session_inputs.enable_thinking &&
+      session_inputs.reasoning_format == COMMON_REASONING_FORMAT_NONE &&
+      llama_utils::has_empty_thinking_block(session.generation_prompt())) {
+    session_inputs.reasoning_format = COMMON_REASONING_FORMAT_AUTO;
+    session = common_chat_session(tmpls, vocab, session_inputs);
+  }
+
+  return session;
 }
 
 llama_msgs::action::GenerateChatCompletions::Result
@@ -289,23 +360,8 @@ llama_utils::ChatCompletionsContext llama_utils::prepare_chat_completions_call(
   auto tmpls = llama->get_chat_formatter();
   auto session_inputs = llama_utils::parse_chat_completions_goal(goal);
 
-  // When thinking is disabled but the model supports it, Jinja templates
-  // pre-fill an empty <think></think> block in the generation_prompt. A parser
-  // built with reasoning_format=NONE has no rule to consume this block,
-  // causing the tags to leak into the content field. Build the session with
-  // reasoning_format=AUTO in that case (enable_thinking stays false) so the
-  // parser properly consumes the pre-filled thinking block. The actual prompt
-  // is unchanged because Jinja templates use enable_thinking (not
-  // reasoning_format) to control thinking pre-fill.
-  if (!session_inputs.enable_thinking &&
-      common_chat_templates_support_enable_thinking(tmpls->get_templates())) {
-    session_inputs.reasoning_format = COMMON_REASONING_FORMAT_AUTO;
-  }
-
-  // The session applies the template and resolves the parser, the preserved
-  // tokens and the grammar triggers with the model vocab.
-  ctx.chat_session = common_chat_session(tmpls->get_templates(),
-                                         llama->get_vocab(), session_inputs);
+  ctx.chat_session = llama_utils::prepare_chat_session(
+      tmpls->get_templates(), llama->get_vocab(), session_inputs);
 
   ctx.sparams = llama_utils::parse_sampling_params(goal->sampling_config,
                                                    llama->get_n_vocab());
