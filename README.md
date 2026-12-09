@@ -30,6 +30,14 @@ colcon build --cmake-args -DGGML_CUDA=ON  # omit this flag for a CPU-only build
 source install/setup.bash
 ```
 
+On Apple Silicon (macOS), llama_ros can also be built with the **Metal** backend instead of CUDA:
+
+```shell
+colcon build --cmake-args -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON
+```
+
+See [Installation](docs/installation.md#apple-silicon-metal) for details.
+
 Launch a model and send a prompt:
 
 ```shell
@@ -41,7 +49,7 @@ ros2 llama prompt "Do you know ROS 2?" -t 0.0
 
 | Guide | Contents |
 | ----- | -------- |
-| [Installation](docs/installation.md) | Native installation, CUDA build and Docker |
+| [Installation](docs/installation.md) | Native installation, CUDA/Metal builds and Docker |
 | [Usage](docs/usage.md) | `llama_cli`, launch files and model configuration examples |
 | [ROS 2 Parameters](docs/parameters.md) | Complete parameter reference with defaults |
 | [ROS 2 Interfaces](docs/interfaces.md) | Messages, actions and services |
