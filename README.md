@@ -30,7 +30,7 @@ colcon build
 source install/setup.bash
 ```
 
-> **Note:** llama_ros can be built with different compute providers. Use `-DGGML_CUDA=ON` for CUDA, `-DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON` for Metal on Apple Silicon, or no extra flags for a CPU-only build. See [Installation](docs/installation.md) for details.
+> **Note:** llama_ros can be built with different compute providers. Use `-DGGML_CUDA=ON` for CUDA, `-DGGML_METAL=ON` for Metal on Apple Silicon, or no extra flags for a CPU-only build. See [Installation](docs/installation.md) for details.
 
 Launch a model and send a prompt:
 

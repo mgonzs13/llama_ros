@@ -24,11 +24,10 @@ colcon build --cmake-args -DGGML_CUDA=ON # add this for CUDA
 On macOS, llama.cpp enables the Metal backend and Apple Accelerate (BLAS) by default. You can build llama_ros with Metal using:
 
 ```shell
-colcon build --cmake-args -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON
+colcon build --cmake-args -DGGML_METAL=ON
 ```
 
 - `GGML_METAL=ON` enables GPU offload through Metal.
-- `GGML_METAL_EMBED_LIBRARY=ON` embeds the Metal kernels into the library, so no extra files are needed at runtime.
 - `GGML_BLAS=ON` uses Apple Accelerate for BLAS and is enabled by default on Apple platforms. Add `-DGGML_BLAS=OFF` to disable it.
 
 To use the GPU, set `gpu.n_gpu_layers` in the model YAML (for example, `99` to offload all layers). On startup, the node log should show the Metal device, e.g. `ggml_metal_device_init: GPU name: ...`.
