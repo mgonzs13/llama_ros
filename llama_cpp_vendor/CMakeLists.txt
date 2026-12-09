@@ -77,6 +77,24 @@ if(GGML_OPENCL)
   )
 endif()
 
+if(GGML_METAL)
+  set_target_properties(
+    ggml-metal PROPERTIES
+    OUTPUT_NAME "llama_ggml_metal"
+    INTERFACE_INCLUDE_DIRECTORIES "$<BUILD_INTERFACE:${llama_SOURCE_DIR}/ggml/include>"
+    CXX_STANDARD 17
+  )
+endif()
+
+if(GGML_BLAS)
+  set_target_properties(
+    ggml-blas PROPERTIES
+    OUTPUT_NAME "llama_ggml_blas"
+    INTERFACE_INCLUDE_DIRECTORIES "$<BUILD_INTERFACE:${llama_SOURCE_DIR}/ggml/include>"
+    CXX_STANDARD 17
+  )
+endif()
+
 if(GGML_HEXAGON)
   set_target_properties(
     ggml-hexagon PROPERTIES
@@ -260,6 +278,14 @@ endif()
 
 if(GGML_HIP)
   list(APPEND INSTALL_TARGETS ggml-hip)
+endif()
+
+if(GGML_METAL)
+  list(APPEND INSTALL_TARGETS ggml-metal)
+endif()
+
+if(GGML_BLAS)
+  list(APPEND INSTALL_TARGETS ggml-blas)
 endif()
 
 install(

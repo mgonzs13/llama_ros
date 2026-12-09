@@ -23,6 +23,8 @@
 #include "llama_ros/metadata_utils.hpp"
 
 #include <charconv>
+#include <locale>
+#include <sstream>
 #include <system_error>
 
 namespace llama_ros {
@@ -39,6 +41,32 @@ std::string trim(const std::string &value) {
 
   const size_t end = value.find_last_not_of(spaces);
   return value.substr(begin, end - begin + 1);
+}
+
+// Locale-independent float parsing. std::strtof/std::stof honour the global
+// LC_NUMERIC setting (e.g. a comma decimal separator), and floating-point
+// std::from_chars is unavailable in some libc++ builds (conda-forge/robostack).
+// Extracting from a stream imbued with the classic "C" locale avoids both
+// issues and only succeeds when the whole string is a valid number.
+bool parse_float_classic(const std::string &text, float &out) {
+  std::istringstream stream(text);
+  stream.imbue(std::locale::classic());
+
+  float value = 0.0f;
+  stream >> value;
+
+  if (stream.fail()) {
+    return false;
+  }
+
+  // Reject trailing characters so the whole string must be a number.
+  stream >> std::ws;
+  if (!stream.eof()) {
+    return false;
+  }
+
+  out = value;
+  return true;
 }
 
 } // namespace
@@ -142,10 +170,8 @@ float parse_metadata_float(const std::string &value, float fallback) {
   }
 
   float result = 0.0f;
-  const auto [ptr, ec] =
-      std::from_chars(text.data(), text.data() + text.size(), result);
 
-  if (ec != std::errc() || ptr != text.data() + text.size()) {
+  if (!parse_float_classic(text, result)) {
     return fallback;
   }
 

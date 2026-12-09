@@ -26,9 +26,11 @@ python3 -m pip install --upgrade pip || python3 -m pip install --break-system-pa
 pip3 install --break-system-packages --ignore-installed -r requirements.txt
 cd ~/ros2_ws
 rosdep install --from-paths src --ignore-src -r -y
-colcon build --cmake-args -DGGML_CUDA=ON  # omit this flag for a CPU-only build
+colcon build
 source install/setup.bash
 ```
+
+> **Note:** llama_ros can be built with different compute providers. Use `-DGGML_CUDA=ON` for CUDA, `-DGGML_METAL=ON` for Metal on Apple Silicon, or no extra flags for a CPU-only build. See [Installation](docs/installation.md) for details.
 
 Launch a model and send a prompt:
 
@@ -41,7 +43,7 @@ ros2 llama prompt "Do you know ROS 2?" -t 0.0
 
 | Guide | Contents |
 | ----- | -------- |
-| [Installation](docs/installation.md) | Native installation, CUDA build and Docker |
+| [Installation](docs/installation.md) | Native installation, CUDA/Metal builds and Docker |
 | [Usage](docs/usage.md) | `llama_cli`, launch files and model configuration examples |
 | [ROS 2 Parameters](docs/parameters.md) | Complete parameter reference with defaults |
 | [ROS 2 Interfaces](docs/interfaces.md) | Messages, actions and services |
